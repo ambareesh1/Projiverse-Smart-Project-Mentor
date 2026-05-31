@@ -1,0 +1,144 @@
+name: E2E Tests
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  web-quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Lint web
+        working-directory: apps/web
+        run: npm run lint
+
+      - name: Typecheck web
+        working-directory: apps/web
+        run: npm run typecheck
+
+  backend-unit-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install API dependencies
+        run: pip install -e "./apps/api[dev]"
+
+      - name: Run unit + mock E2E tests (no PostgreSQL)
+        working-directory: apps/api
+        run: pytest -v
+
+  backend-integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: projiverse
+          POSTGRES_PASSWORD: projiverse_dev
+          POSTGRES_DB: projiverse
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U projiverse -d projiverse"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+
+    env:
+      DATABASE_URL: postgresql+psycopg://projiverse:projiverse_dev@localhost:5432/projiverse
+      AI_MOCK_MODE: "true"
+      VOICE_MOCK_MODE: "true"
+      STORAGE_ROOT: /tmp/projiverse-storage
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install API dependencies
+        run: pip install -e "./apps/api[dev]"
+
+      - name: Run migrations
+        working-directory: apps/api
+        run: alembic upgrade head
+
+      - name: Seed demo user
+        working-directory: apps/api
+        run: python -m app.db.seed
+
+      - name: Run PostgreSQL integration tests
+        working-directory: apps/api
+        run: pytest app/tests/test_e2e_integration.py app/tests/test_repositories.py -m integration -v
+
+  frontend-mock-e2e:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run Vitest mock E2E expectations
+        working-directory: apps/web
+        run: npm run test:e2e-mock
+
+  playwright-e2e:
+    runs-on: ubuntu-latest
+    needs: [backend-unit-e2e, frontend-mock-e2e, web-quality]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+
+      - name: Install Node dependencies
+        run: npm ci
+
+      - name: Install Playwright browsers
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+
+      - name: Copy Playwright ZIP fixture
+        run: |
+          mkdir -p apps/web/e2e/fixtures
+          cp apps/api/app/tests/fixtures/shop-demo.zip apps/web/e2e/fixtures/shop-demo.zip
+
+      - name: Start Docker stack (E2E env)
+        run: docker compose --env-file .env.docker.e2e up --build -d
+
+      - name: Run Playwright E2E
+        working-directory: apps/web
+        env:
+          E2E_API_BASE_URL: http://localhost:8000
+          E2E_WEB_BASE_URL: http://localhost:3000
+        run: npm run test:e2e
+
+      - name: Stop Docker stack
+        if: always()
+        run: docker compose --env-file .env.docker.e2e down

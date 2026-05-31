@@ -1,0 +1,65 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Build outputs
+.next/
+out/
+dist/
+build/
+*.egg-info/
+__pycache__/
+*.py[cod]
+*$py.class
+.Python
+.venv/
+venv/
+env/
+
+# Environment
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# IDE
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Testing & coverage
+.coverage
+htmlcov/
+.pytest_cache/
+coverage/
+
+# Logs
+*.log
+logs/
+
+# Docker
+*.pid
+
+# Uploads & temp (runtime artifacts)
+uploads/
+storage/
+tmp/
+*.zip
+
+# Database
+*.db
+pgdata/
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# Celery
+celerybeat-schedule
+celerybeat.pid
